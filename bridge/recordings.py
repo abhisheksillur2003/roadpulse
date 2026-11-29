@@ -4,7 +4,7 @@ import io
 import time
 from datetime import datetime, timezone
 
-from .pipeline import Pipeline
+from .transformation import Pipeline
 
 
 MAX_BYTES = 1_048_576

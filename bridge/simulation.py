@@ -2,8 +2,8 @@
 import asyncio
 import time
 
-from generator.main import TICK_S
-from .pipeline import Pipeline
+from generator.ingestion import TICK_S
+from .transformation import Pipeline
 
 
 async def run(fleet, publish):
