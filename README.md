@@ -8,6 +8,28 @@ A Leaflet dashboard shows vehicle positions, hazard states, vehicle warnings, an
 
 The telemetry validator uses the same Karnataka boundary as the map. The bundled GeoJSON extracts Karnataka from the simplified India ADM1 dataset published by geoBoundaries, based on DataMeet India community data. The boundary dataset is licensed under [CC BY 2.5 India](https://creativecommons.org/licenses/by/2.5/in/). [Boundary source and metadata](https://www.geoboundaries.org/api/current/gbOpen/IND/ADM1/)
 
+## Architecture
+
+```mermaid
+flowchart TB
+    csv["Recorded drive CSV"]
+
+    subgraph server["Local FastAPI server"]
+        fleet["Karnataka vehicle simulator"] --> live["Live telemetry processing"]
+        upload["Check recording and read CSV"] --> replay["Replay telemetry processing"]
+        live --> state["Live map state in memory"]
+        geography["Bundled Karnataka boundary and routes"]
+    end
+
+    csv -->|"Upload from dashboard"| upload
+    state -->|"WebSocket /ws"| dashboard["Leaflet dashboard: vehicles, hazards, warnings, and repair tickets"]
+    replay -->|"Replay events as JSON"| dashboard
+    geography --> dashboard
+    tiles["OpenStreetMap tiles"] -. Simulation view only .-> dashboard
+```
+
+Both processing paths validate readings, detect jolts, group nearby reports, and generate warnings and repair tickets. Each CSV replay uses its own state.
+
 ## Run in VS Code on Windows
 
 Install Python 3.12 or newer and open this repository folder in VS Code. In a PowerShell terminal at the repository root, run the setup once:
