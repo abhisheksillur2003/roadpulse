@@ -1,20 +1,36 @@
 'use strict';
 // Display simulation events and replay an imported drive.
 (() => {
-  const MAX_MSG_CHARS = 20000, MAX_LIST = 40, MAX_TOASTS = 4, MAX_PER_FRAME = 500, VEHICLE_TTL_MS = 60000;
-  const COLOR = { vehicle: '#4fd1e8', suspected: '#f2b33d', confirmed: '#e0303a', resolved: '#8e949c', speed_breaker: '#6d7fa3' };
+  const MAX_MSG_CHARS = 20000, MAX_LIST = 40, MAX_TOASTS = 2, MAX_PER_FRAME = 500, VEHICLE_TTL_MS = 60000;
   const STATUSES = new Set(['suspected', 'confirmed', 'resolved']);
   const KINDS = new Set(['pothole', 'speed_breaker']);
+  const theme = getComputedStyle(document.documentElement);
+  const color = (name) => theme.getPropertyValue(`--${name}`).trim();
+  const COLOR = {
+    vehicle: color('vehicle'), suspected: color('suspected'), confirmed: color('confirmed'),
+    resolved: color('resolved'), speed_breaker: color('breaker'), surface: color('surface'),
+  };
 
   // ── map ───────────────────────────────────────────────────────────
-  const map = L.map('map', { preferCanvas: true, zoomAnimation: false }).setView([15.0, 76.3], 6);
-  const streetTiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-  }).addTo(map);
+  const map = L.map('map', {
+    preferCanvas: true, zoomAnimation: false, fadeAnimation: false, zoomSnap: 0.25,
+  }).setView([15.0, 76.3], 6);
+  const esriServices = 'https://server.arcgisonline.com/ArcGIS/rest/services';
+  const satelliteMap = L.layerGroup([
+    L.tileLayer(`${esriServices}/World_Imagery/MapServer/tile/{z}/{y}/{x}`, {
+      maxZoom: 19,
+      attribution: 'Imagery: <a href="https://goto.arcgisonline.com/maps/World_Imagery">Esri</a>, Vantor, Earthstar Geographics, and the GIS User Community',
+    }),
+    L.tileLayer(`${esriServices}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`, {
+      maxZoom: 19,
+      zIndex: 2,
+      attribution: 'Labels: <a href="https://goto.arcgisonline.com/maps/Reference/World_Boundaries_and_Places">Esri</a>, HERE, Garmin, &copy; OpenStreetMap contributors, and the GIS User Community',
+    }),
+  ]).addTo(map);
 
   map.createPane('routes').style.zIndex = '350';
   const simulationRoutes = L.layerGroup().addTo(map);
-  const replayPath = L.polyline([], { color: '#3667ac', weight: 5, opacity: 0.85, pane: 'routes', interactive: false });
+  const replayPath = L.polyline([], { color: COLOR.vehicle, weight: 4, opacity: 0.9, smoothFactor: 0, pane: 'routes', interactive: false });
   let fitArea = () => map.setView([15.0, 76.3], 6, { animate: false });
   let coverageReady = false;
 
@@ -24,14 +40,15 @@
       if (responses.some(response => !response.ok)) throw new Error('Coverage data unavailable');
       const [boundary, routes] = await Promise.all(responses.map(response => response.json()));
       const border = L.geoJSON(boundary, {
-        pane: 'routes', interactive: false, style: { color: '#285c85', weight: 2, fillOpacity: 0.06 },
+        pane: 'routes', interactive: false, style: { color: '#dcc184', weight: 2, fill: false },
       }).addTo(map);
       map.attributionControl.addAttribution('Boundary &copy; <a href="https://www.geoboundaries.org/api/current/gbOpen/IND/ADM1/">DataMeet / geoBoundaries</a>');
+      map.attributionControl.addAttribution('Road geometry &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="https://www.openstreetmap.org/fixthemap">Map corrections</a>');
       const picker = $('map-area');
       const routeBounds = new Map();
       for (const [id, route] of Object.entries(routes).sort((a, b) => a[1].name.localeCompare(b[1].name))) {
         const line = L.polyline(route.points, {
-          color: '#307599', weight: 4, opacity: 0.8, pane: 'routes', interactive: false,
+          color: '#efe0b1', weight: 3, opacity: 0.9, smoothFactor: 0, pane: 'routes', interactive: false,
         }).addTo(simulationRoutes);
         routeBounds.set(id, line.getBounds());
         picker.add(new Option(route.name, id));
@@ -72,7 +89,8 @@
     if (!id || !hasCoordinates(d.lat, d.lon)) return;
     let v = vehicles.get(id);
     if (!v) {
-      const marker = L.circleMarker([d.lat, d.lon], { radius: 5, color: '#0e1624', weight: 1, fillColor: COLOR.vehicle, fillOpacity: 0.95 }).addTo(map);
+      const marker = L.circleMarker([d.lat, d.lon], { radius: 4, color: COLOR.surface, weight: 1, fillColor: COLOR.vehicle, fillOpacity: 1 }).addTo(map);
+      marker.bringToBack();
       marker.bindTooltip(el('span', null, id), { direction: 'top', offset: [0, -6] });
       v = { marker, seen: 0, flashUntil: 0 };
       vehicles.set(id, v);
@@ -81,7 +99,7 @@
     v.marker.setLatLng([d.lat, d.lon]);
     v.seen = Date.now();
     if (d.shock === true) { v.flashUntil = v.seen + 600; v.marker.setStyle({ radius: 9, fillColor: COLOR.suspected }); }
-    else if (v.flashUntil && v.seen > v.flashUntil) { v.flashUntil = 0; v.marker.setStyle({ radius: 5, fillColor: COLOR.vehicle }); }
+    else if (v.flashUntil && v.seen > v.flashUntil) { v.flashUntil = 0; v.marker.setStyle({ radius: 4, fillColor: COLOR.vehicle }); }
   }
 
   function onHazard(d) {
@@ -89,10 +107,15 @@
     if (!cell || !STATUSES.has(status) || !hasCoordinates(d.lat, d.lon)) return;
     const cars = isNum(d.distinct_vehicles) ? Math.max(0, Math.round(d.distinct_vehicles)) : 0;
     const color = kind === 'speed_breaker' ? COLOR.speed_breaker : COLOR[status];
-    const style = { radius: status === 'confirmed' ? 35 : 25, color, weight: 2, fillColor: color, fillOpacity: status === 'resolved' ? 0.15 : 0.35, dashArray: kind === 'speed_breaker' ? '6 6' : null };
+    const confirmed = status === 'confirmed' && kind === 'pothole';
+    const style = {
+      radius: confirmed ? 6 : 5, color: confirmed ? COLOR.surface : color, weight: 2,
+      fillColor: confirmed ? color : COLOR.surface, fillOpacity: 1,
+      dashArray: kind === 'speed_breaker' ? '3 2' : null,
+    };
     let h = hazards.get(cell);
     if (!h) {
-      const circle = L.circle([d.lat, d.lon], style).addTo(map);
+      const circle = L.circleMarker([d.lat, d.lon], style).addTo(map);
       h = { circle, status: null, kind };
       hazards.set(cell, h);
     } else h.circle.setLatLng([d.lat, d.lon]).setStyle(style).setRadius(style.radius);
@@ -127,13 +150,17 @@
       open: action === 'open',
       hits: isNum(d.hits) ? Math.round(d.hits) : prev.hits,
       rank: isNum(d.severity_rank) ? Math.round(d.severity_rank) : prev.rank,
-      at: timeStr(d.ts), fresh: true,
+      at: timeStr(d.ts),
     });
     if (tickets.size > MAX_LIST) tickets.delete(tickets.keys().next().value);
     renderTickets();
   }
 
-  const HANDLERS = { position: onPosition, hazard: onHazard, alert: onAlert, ticket: onTicket };
+  function onSource(d) {
+    setStatus(d.connected === true ? 'live' : 'off', str(d.message));
+  }
+
+  const HANDLERS = { position: onPosition, hazard: onHazard, alert: onAlert, ticket: onTicket, source: onSource };
   function dispatch(m) {
     if (!m || typeof m !== 'object' || typeof m.type !== 'string') return;
     const h = HANDLERS[m.type];
@@ -151,10 +178,10 @@
     const list = [...tickets.values()].sort((a, b) => (b.open - a.open) || ((a.rank ?? 99) - (b.rank ?? 99)));
     if (!list.length) { ul.append(el('li', 'empty', 'No tickets yet')); return; }
     for (const t of list) {
-      const li = el('li', t.fresh ? 'flash' : null), row = el('div', 'row');
-      row.append(el('span', 'title', t.id), el('span', `badge ${t.open ? 'badge-open' : 'badge-closed'}`, t.open ? 'open' : 'closed'));
+      const li = el('li'), row = el('div', 'row');
+      row.append(el('span', 'title', t.id), el('span', `badge ${t.open ? 'badge-open' : 'badge-closed'}`, t.open ? 'Open' : 'Closed'));
       const meta = [t.cell && `cell ${t.cell}`, t.hits != null && `${t.hits} hits`, t.rank != null && `rank ${t.rank}`, t.at].filter(Boolean).join(' · ');
-      li.append(row, el('div', 'meta', meta)); ul.append(li); t.fresh = false;
+      li.append(row, el('div', 'meta', meta)); ul.append(li);
     }
   }
   function renderAlerts() {
@@ -211,7 +238,7 @@
     let ws;
     try { ws = new WebSocket(url); } catch { return retry(); }
     liveSocket = ws;
-    ws.onopen = () => { if (liveSocket === ws) { backoff = 1000; setStatus('live'); } };
+    ws.onopen = () => { if (liveSocket === ws) backoff = 1000; };
     ws.onmessage = (ev) => {
       if (liveSocket !== ws || typeof ev.data !== 'string' || ev.data.length > MAX_MSG_CHARS) return;
       let m; try { m = JSON.parse(ev.data); } catch { return; }
@@ -241,18 +268,24 @@
     renderAlerts();
   }
 
-  function startReplay(result) {
+  function startReplay(result, demo) {
     clearTimeout(reconnectTimer);
     const socket = liveSocket;
     liveSocket = null;
     socket?.close();
-    streetTiles.remove();
+    satelliteMap.remove();
     simulationRoutes.remove();
-    replayPath.setLatLngs(result.paths).addTo(map);
-    map.fitBounds(replayPath.getBounds(), { padding: [24, 24], maxZoom: 16, animate: false });
+    replayPath.setLatLngs(result.paths).setStyle({ color: demo ? '#efe0b1' : COLOR.vehicle }).addTo(map);
+    $('map-controls').hidden = true;
+    map.fitBounds(replayPath.getBounds(), {
+      paddingTopLeft: [24, 24], paddingBottomRight: [24, demo ? 72 : 24], maxZoom: 16, animate: false,
+    });
+    if (demo) satelliteMap.addTo(map);
+    $('map-heading').textContent = demo ? 'Bengaluru demo map' : 'Recorded route';
     $('map-area').disabled = true;
     $('replay-controls').hidden = false;
     replay = {
+      demo,
       events: result.events,
       seconds: result.duration,
       displayMs: Math.max(1, Math.min(30000, result.duration * 1000)),
@@ -265,7 +298,11 @@
     Object.assign(replay, { index: 0, elapsed: 0, started: performance.now(), playing: true });
     $('replay-progress').value = 0;
     $('replay-toggle').textContent = 'Pause replay';
-    setStatus('replay', 'Replaying drive');
+    setReplayStatus('Replaying drive', 'Synthetic demo playing');
+  }
+
+  function setReplayStatus(recordingStatus, demoStatus) {
+    setStatus('replay', replay.demo ? demoStatus : recordingStatus);
   }
 
   function advanceReplay(now) {
@@ -280,7 +317,7 @@
       replay.playing = false;
       $('replay-progress').value = 1;
       $('replay-toggle').textContent = 'Replay again';
-      setStatus('replay', 'Replay complete');
+      setReplayStatus('Replay complete', 'Synthetic demo complete');
     }
   }
 
@@ -290,47 +327,62 @@
     else replay.started = performance.now();
     replay.playing = !replay.playing;
     $('replay-toggle').textContent = replay.playing ? 'Pause replay' : 'Resume replay';
-    setStatus('replay', replay.playing ? 'Replaying drive' : 'Replay paused');
+    if (replay.playing) setReplayStatus('Replaying drive', 'Synthetic demo playing');
+    else setReplayStatus('Replay paused', 'Synthetic demo paused');
   });
 
   $('replay-exit').addEventListener('click', () => {
     replay = null;
     clearMapEvents();
+    satelliteMap.remove();
     replayPath.remove();
     simulationRoutes.addTo(map);
     $('map-area').disabled = !coverageReady;
+    $('map-controls').hidden = false;
+    $('map-heading').textContent = 'Road map';
     $('replay-controls').hidden = true;
     $('recording-feedback').textContent = '';
     fitArea();
-    streetTiles.addTo(map);
+    satelliteMap.addTo(map);
     setStatus('off', 'Connecting…');
     connect();
   });
 
-  $('recording-file').addEventListener('change', async (event) => {
-    const input = event.currentTarget;
-    const [file] = input.files;
-    if (!file) return;
+  const recordingInput = $('recording-file');
+  const demoButton = $('demo-play');
+
+  async function loadReplay(file, demo = false) {
     const feedback = $('recording-feedback');
     const exit = $('replay-exit');
-    input.disabled = exit.disabled = true;
+    recordingInput.disabled = demoButton.disabled = exit.disabled = true;
     feedback.classList.remove('error');
-    feedback.textContent = 'Reading recording…';
+    feedback.textContent = demo ? 'Loading the synthetic demo…' : 'Reading recording…';
     try {
+      if (demo) {
+        const sample = await fetch('data/demo-bengaluru.csv');
+        if (!sample.ok) throw new Error('Could not load the synthetic demo.');
+        file = await sample.blob();
+      }
       const response = await fetch('/recordings/replay', { method: 'POST', body: file });
       const result = await response.json();
       if (!response.ok) throw new Error(result.detail || 'Could not read this recording.');
       const first = result.rejections[0];
       const skipped = first ? ` Skipped ${result.skipped}. Line ${first.line}: ${first.reason}.` : '';
-      startReplay(result);
+      startReplay(result, demo);
       feedback.textContent = `Loaded ${result.accepted} readings.${skipped}`;
     } catch (error) {
       feedback.classList.add('error');
       feedback.textContent = error.message || 'Could not read this recording.';
     } finally {
-      input.value = '';
-      input.disabled = exit.disabled = false;
+      recordingInput.value = '';
+      recordingInput.disabled = demoButton.disabled = exit.disabled = false;
     }
+  }
+
+  demoButton.addEventListener('click', () => loadReplay(null, true));
+  recordingInput.addEventListener('change', () => {
+    const [file] = recordingInput.files;
+    if (file) loadReplay(file);
   });
 
   renderStats();

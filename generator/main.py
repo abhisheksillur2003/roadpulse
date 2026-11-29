@@ -115,7 +115,7 @@ def make_record(car, az, ax, rng, now):
     rec = {
         "vehicle_id": car.id, "type": car.kind,
         "ts": datetime.fromtimestamp(now, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-        "lat": round(lat + rng.gauss(0, 0.00002), 6), "lon": round(lon + rng.gauss(0, 0.00002), 6),
+        "lat": round(lat, 6), "lon": round(lon, 6),
         "speed_kmh": round(car.v * 3.6, 1), "heading_deg": round(brg, 1),
         "accel_z_g": round(az, 3), "accel_x_g": round(ax, 3),
     }

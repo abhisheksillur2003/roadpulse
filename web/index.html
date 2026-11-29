@@ -4,72 +4,112 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' ws://localhost:* ws://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'">
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://server.arcgisonline.com; connect-src 'self' ws://localhost:* ws://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <title>RoadPulse · Karnataka road hazard map</title>
+  <title>RoadPulse · Karnataka road monitor</title>
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="logo" aria-hidden="true"></span>
-      <h1>RoadPulse</h1>
-      <span class="coverage-name">Karnataka</span>
+  <a class="skip-link" href="#dashboard">Skip to dashboard</a>
+  <header class="masthead">
+    <div class="frame masthead-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"><i></i></span>
+        <span>RoadPulse</span>
+      </div>
+      <div id="status" class="status status-off" role="status">Connecting…</div>
     </div>
-    <div id="status" class="status status-off" role="status">Connecting…</div>
   </header>
 
-  <main class="layout">
-    <div id="map" aria-label="Map of vehicles and road hazards in Karnataka"></div>
+  <main class="frame dashboard" id="dashboard" tabindex="-1">
+    <div class="overview">
+      <h1>Karnataka road monitor</h1>
+      <a class="replay-jump" href="#drive-replay">Replay a drive <span aria-hidden="true">↓</span></a>
+    </div>
 
-    <aside class="panel">
-      <div class="map-controls">
-        <label for="map-area">Map area</label>
-        <select id="map-area" disabled>
-          <option value="">All Karnataka</option>
-        </select>
+    <dl class="stats" aria-label="Vehicle and pothole counts">
+      <div class="stat">
+        <dt>Active vehicles</dt>
+        <dd id="stat-vehicles">0</dd>
       </div>
+      <div class="stat suspected">
+        <dt>Suspected potholes</dt>
+        <dd id="stat-suspected">0</dd>
+      </div>
+      <div class="stat confirmed">
+        <dt>Confirmed potholes</dt>
+        <dd id="stat-confirmed">0</dd>
+      </div>
+      <div class="stat resolved">
+        <dt>Resolved potholes</dt>
+        <dd id="stat-resolved">0</dd>
+      </div>
+    </dl>
 
-      <section class="recording-controls" aria-label="Drive replay">
-        <label for="recording-file">Replay a drive CSV</label>
-        <input id="recording-file" type="file" accept=".csv,text/csv" aria-describedby="recording-feedback">
-        <a href="data/sample-drive.csv" download>Download sample CSV</a>
-        <p id="recording-feedback" role="status"></p>
-        <div id="replay-controls" hidden>
-          <progress id="replay-progress" max="1" value="0" aria-label="Replay progress"></progress>
-          <div class="replay-actions">
-            <button id="replay-toggle" type="button">Pause replay</button>
-            <button id="replay-exit" type="button">Back to simulation</button>
+    <div class="layout">
+      <section class="map-section" aria-labelledby="map-heading">
+        <div class="section-heading map-heading">
+          <h2 id="map-heading">Road map</h2>
+          <div class="map-controls" id="map-controls">
+            <label for="map-area">Map area</label>
+            <select id="map-area" disabled>
+              <option value="">All Karnataka</option>
+            </select>
           </div>
         </div>
+
+        <div id="map" role="region" aria-label="Map of vehicles and road hazards in Karnataka"></div>
+
+        <ul class="legend" aria-label="Map legend">
+          <li><i class="dot dot-vehicle" aria-hidden="true"></i>Vehicle</li>
+          <li><i class="dot dot-suspected" aria-hidden="true"></i>Suspected</li>
+          <li><i class="dot dot-confirmed" aria-hidden="true"></i>Confirmed</li>
+          <li><i class="dot dot-resolved" aria-hidden="true"></i>Resolved</li>
+          <li><i class="dot dot-breaker" aria-hidden="true"></i>Speed breaker</li>
+        </ul>
       </section>
 
-      <section class="stats" aria-label="Vehicle and hazard counts">
-        <div class="stat"><span id="stat-vehicles" class="num">0</span><span class="lbl">vehicles</span></div>
-        <div class="stat suspected"><span id="stat-suspected" class="num">0</span><span class="lbl">suspected</span></div>
-        <div class="stat confirmed"><span id="stat-confirmed" class="num">0</span><span class="lbl">confirmed</span></div>
-        <div class="stat resolved"><span id="stat-resolved" class="num">0</span><span class="lbl">resolved</span></div>
-      </section>
+      <aside class="sidebar" aria-label="Road activity and drive replay">
+        <section class="activity" aria-labelledby="activity-heading">
+          <div class="section-heading">
+            <h2 id="activity-heading">Road activity</h2>
+          </div>
+          <div class="activity-feed">
+            <h3>Repair tickets</h3>
+            <ul id="tickets" class="list" aria-label="Repair tickets" tabindex="0"><li class="empty">No tickets yet</li></ul>
+          </div>
+          <div class="activity-feed">
+            <h3>Vehicle warnings</h3>
+            <ul id="alerts" class="list" aria-label="Vehicle warnings" tabindex="0"><li class="empty">No warnings yet</li></ul>
+          </div>
+        </section>
 
-      <section class="legend" aria-label="Legend">
-        <span><i class="dot dot-vehicle"></i>vehicle</span>
-        <span><i class="dot dot-suspected"></i>suspected</span>
-        <span><i class="dot dot-confirmed"></i>confirmed</span>
-        <span><i class="dot dot-resolved"></i>resolved</span>
-        <span><i class="dot dot-breaker"></i>speed breaker</span>
-      </section>
-
-      <section class="list-section">
-        <h2>Repair tickets</h2>
-        <ul id="tickets" class="list"><li class="empty">No tickets yet</li></ul>
-      </section>
-
-      <section class="list-section">
-        <h2>Vehicle warnings</h2>
-        <ul id="alerts" class="list"><li class="empty">No warnings yet</li></ul>
-      </section>
-    </aside>
+        <section class="recording-controls" id="drive-replay" aria-labelledby="replay-heading" tabindex="-1">
+          <div class="section-heading">
+            <h2 id="replay-heading">Drive replay</h2>
+          </div>
+          <div class="recording-body">
+            <div class="demo-actions">
+              <button id="demo-play" type="button" aria-describedby="demo-details">Play Bengaluru demo</button>
+              <a href="data/demo-bengaluru.csv" download>Download demo CSV</a>
+            </div>
+            <p class="demo-details" id="demo-details">Synthetic data for 18 vehicles on 3 Bengaluru routes.</p>
+            <p id="recording-feedback" role="status"></p>
+            <div id="replay-controls" hidden>
+              <progress id="replay-progress" max="1" value="0" aria-label="Replay progress"></progress>
+              <div class="replay-actions">
+                <button id="replay-toggle" type="button">Pause replay</button>
+                <button id="replay-exit" type="button">Back to simulation</button>
+              </div>
+            </div>
+            <label for="recording-file">Replay a drive CSV</label>
+            <input id="recording-file" type="file" accept=".csv,text/csv" aria-describedby="recording-feedback">
+            <a href="data/sample-drive.csv" download>Download sample CSV</a>
+          </div>
+        </section>
+      </aside>
+    </div>
   </main>
 
   <div id="toasts" class="toasts" aria-live="polite"></div>

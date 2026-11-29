@@ -1,6 +1,8 @@
 """Serve the RoadPulse dashboard and stream local simulation results."""
 import asyncio
+import os
 from contextlib import asynccontextmanager
+from importlib.util import find_spec
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
@@ -8,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.requests import ClientDisconnect
 
 from generator.main import Fleet
-from . import recordings, simulation
+from . import condense, recordings, simulation
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 LOCAL_HOSTS = {"localhost", "127.0.0.1"}
@@ -23,14 +25,26 @@ class Dashboard:
         self.positions = {}
         self.hazards = {}
         self.tickets = {}
+        self.source_status = {"message": "Simulation running", "connected": True}
+
+    def set_source_status(self, message, connected):
+        self.source_status = {"message": message, "connected": connected}
+        self.publish("source", self.source_status)
 
     def publish(self, event, data):
+        cache = None
         if event == "position":
-            self.positions[data["vehicle_id"]] = data
+            cache, key, limit = self.positions, data["vehicle_id"], 500
         elif event == "hazard":
-            self.hazards[data["cell"]] = data
+            cache, key, limit = self.hazards, data["cell"], 5_000
         elif event == "ticket":
-            self.tickets[data["ticket_id"]] = data
+            cache, key, limit = self.tickets, data["ticket_id"], 2_000
+
+        if cache is not None:
+            cache.pop(key, None)
+            cache[key] = data
+            if len(cache) > limit:
+                del cache[next(iter(cache))]
 
         message = {"type": event, "data": data}
         for queue in self.clients:
@@ -39,7 +53,7 @@ class Dashboard:
             queue.put_nowait(message)
 
     def snapshot(self):
-        return [
+        return [{"type": "source", "data": self.source_status}] + [
             {"type": event, "data": row}
             for event, rows in (
                 ("position", self.positions.values()),
@@ -54,8 +68,19 @@ class Dashboard:
 async def lifespan(app):
     dashboard = app.state.dashboard = Dashboard()
     app.state.replay_lock = asyncio.Lock()
+    source = os.getenv("ROADPULSE_SOURCE", "simulation")
+    if source == "condense":
+        if find_spec("aiokafka") is None:
+            raise RuntimeError("Install requirements-condense.txt to use Condense mode.")
+        topics, options = condense.settings()
+        dashboard.set_source_status("Connecting to Condense", False)
+        stream = condense.run(topics, options, dashboard.publish, dashboard.set_source_status)
+    elif source == "simulation":
+        stream = simulation.run(dashboard.fleet, dashboard.publish)
+    else:
+        raise ValueError("ROADPULSE_SOURCE must be simulation or condense.")
     async with asyncio.TaskGroup() as tasks:
-        worker = tasks.create_task(simulation.run(dashboard.fleet, dashboard.publish))
+        worker = tasks.create_task(stream)
         try:
             yield
         finally:

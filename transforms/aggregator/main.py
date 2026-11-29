@@ -30,7 +30,9 @@ def dist_m(lat1, lon1, lat2, lon2):
 
 
 def snapshot(h, t):
-    return {"cell": h["id"], "lat": round(h["lat"], 6), "lon": round(h["lon"], 6), "status": h["status"],
+    # The cluster center can fall off a curved road. Publish the location of an actual hit.
+    lat, lon = h["first_hit_position"]
+    return {"cell": h["id"], "lat": round(lat, 6), "lon": round(lon, 6), "status": h["status"],
             "kind": h["kind"], "confidence": round(h["confidence"], 2), "distinct_vehicles": len(h["hits"]),
             "traffic_30m": len(h["traffic"]), "first_seen": h["first_seen"], "last_hit": h["last_hit"], "ts": t}
 
@@ -70,12 +72,14 @@ class HazardTracker:
             if len(self.hazards) >= MAX_HAZARDS:
                 return []
             h = {"id": r["cell"], "lat": r["lat"], "lon": r["lon"], "status": "suspected", "kind": "pothole",
+                 "first_hit_position": (r["lat"], r["lon"]),
                  "confidence": 0.3, "hits": {}, "traffic": {}, "first_seen": t, "last_hit": t}
             if h["id"] in self.hazards:                           # same cell id re-used after an old hazard: make it unique
                 h["id"] = f'{r["cell"]}-{int(t) % 100000}'
             self.hazards[h["id"]] = h
         elif h["status"] == "resolved":                      # jolts again after being fixed: start a fresh cycle
-            h.update(status="suspected", kind="pothole", confidence=0.3, hits={}, first_seen=t)
+            h.update(status="suspected", kind="pothole", confidence=0.3, hits={}, first_seen=t,
+                     first_hit_position=(r["lat"], r["lon"]))
         before = (h["status"], h["kind"], len(h["hits"]))
         prune(h, t)
         n = len(h["hits"])                                   # nudge the centre toward the new jolt
