@@ -1,0 +1,19 @@
+{
+  "_note": "Synthetic demo data. Routes are approximate polylines in Bengaluru (lat, lon). Hazards are placed by route id + metres from the route start.",
+  "routes": {
+    "kor-80ft": [[12.9279, 77.6271], [12.9315, 77.6259], [12.9352, 77.6245], [12.9411, 77.6227], [12.9480, 77.6200]],
+    "ind-100ft": [[12.9640, 77.6400], [12.9680, 77.6406], [12.9719, 77.6412], [12.9784, 77.6408], [12.9850, 77.6400]],
+    "hsr-27th": [[12.9116, 77.6389], [12.9122, 77.6425], [12.9128, 77.6460], [12.9135, 77.6520]]
+  },
+  "potholes": [
+    {"id": "P1", "route": "kor-80ft", "at_m": 820},
+    {"id": "P2", "route": "kor-80ft", "at_m": 1650},
+    {"id": "P3", "route": "ind-100ft", "at_m": 640},
+    {"id": "P4", "route": "ind-100ft", "at_m": 1720},
+    {"id": "P5", "route": "hsr-27th", "at_m": 700}
+  ],
+  "speed_breakers": [
+    {"id": "B1", "route": "kor-80ft", "at_m": 1200},
+    {"id": "B2", "route": "ind-100ft", "at_m": 1150}
+  ]
+}
