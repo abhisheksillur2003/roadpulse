@@ -13,6 +13,7 @@ from . import recordings, simulation
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 LOCAL_HOSTS = {"localhost", "127.0.0.1"}
 MAX_CLIENTS = 20
+REPLAY_UPLOAD_SECONDS = 10
 
 
 class Dashboard:
@@ -52,6 +53,7 @@ class Dashboard:
 @asynccontextmanager
 async def lifespan(app):
     dashboard = app.state.dashboard = Dashboard()
+    app.state.replay_lock = asyncio.Lock()
     async with asyncio.TaskGroup() as tasks:
         worker = tasks.create_task(simulation.run(dashboard.fleet, dashboard.publish))
         try:
@@ -78,22 +80,41 @@ def is_local_origin(connection):
     return origin.hostname in LOCAL_HOSTS and connection.headers.get("origin") == str(origin)
 
 
+async def read_replay_upload(request):
+    payload = bytearray()
+    try:
+        async with asyncio.timeout(REPLAY_UPLOAD_SECONDS):
+            async for chunk in request.stream():
+                if len(payload) + len(chunk) > recordings.MAX_BYTES:
+                    raise HTTPException(413, "Use a CSV file up to 1 MB.")
+                payload.extend(chunk)
+    except TimeoutError as error:
+        raise HTTPException(408, "The CSV upload timed out. Try again.") from error
+    except ClientDisconnect as error:
+        raise HTTPException(400, "The upload stopped before the file arrived.") from error
+    return bytes(payload)
+
+
 @app.post("/recordings/replay")
 async def replay_recording(request: Request):
     if not is_local_origin(request):
         raise HTTPException(403, "Open the RoadPulse dashboard to replay a recording.")
 
-    payload = bytearray()
-    try:
-        async for chunk in request.stream():
-            if len(payload) + len(chunk) > recordings.MAX_BYTES:
-                raise HTTPException(413, "Use a CSV file up to 1 MB.")
-            payload.extend(chunk)
-        return await asyncio.to_thread(recordings.analyze, bytes(payload))
-    except ClientDisconnect as error:
-        raise HTTPException(400, "The upload stopped before the file arrived.") from error
-    except ValueError as error:
-        raise HTTPException(422, str(error)) from error
+    lock = request.app.state.replay_lock
+    if lock.locked():
+        raise HTTPException(429, "RoadPulse is already reading a recording. Try again shortly.")
+
+    async with lock:
+        payload = await read_replay_upload(request)
+        worker = asyncio.create_task(asyncio.to_thread(recordings.analyze, payload))
+        try:
+            return await asyncio.shield(worker)
+        except asyncio.CancelledError:
+            # Keep the slot until the bounded work in the thread actually ends.
+            await asyncio.gather(worker, return_exceptions=True)
+            raise
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
 
 
 async def read_until_disconnect(socket):

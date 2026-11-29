@@ -8,14 +8,14 @@
 
   // ── map ───────────────────────────────────────────────────────────
   const map = L.map('map', { preferCanvas: true, zoomAnimation: false }).setView([15.0, 76.3], 6);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  const streetTiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   }).addTo(map);
 
   map.createPane('routes').style.zIndex = '350';
   const simulationRoutes = L.layerGroup().addTo(map);
   const replayPath = L.polyline([], { color: '#3667ac', weight: 5, opacity: 0.85, pane: 'routes', interactive: false });
-  let fitArea = () => map.setView([15.0, 76.3], 6);
+  let fitArea = () => map.setView([15.0, 76.3], 6, { animate: false });
   let coverageReady = false;
 
   async function showCoverage() {
@@ -37,7 +37,7 @@
         picker.add(new Option(route.name, id));
       }
       fitArea = () => map.fitBounds(routeBounds.get(picker.value) || border.getBounds(), {
-        padding: [24, 24], maxZoom: 16,
+        padding: [24, 24], maxZoom: 16, animate: false,
       });
       picker.addEventListener('change', fitArea);
       coverageReady = true;
@@ -246,6 +246,7 @@
     const socket = liveSocket;
     liveSocket = null;
     socket?.close();
+    streetTiles.remove();
     simulationRoutes.remove();
     replayPath.setLatLngs(result.paths).addTo(map);
     map.fitBounds(replayPath.getBounds(), { padding: [24, 24], maxZoom: 16, animate: false });
@@ -301,6 +302,7 @@
     $('replay-controls').hidden = true;
     $('recording-feedback').textContent = '';
     fitArea();
+    streetTiles.addTo(map);
     setStatus('off', 'Connecting…');
     connect();
   });

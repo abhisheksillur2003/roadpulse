@@ -9,6 +9,8 @@ from .pipeline import Pipeline
 
 MAX_BYTES = 1_048_576
 MAX_ROWS = 10_000
+MAX_EVENTS = 20_000
+ANALYSIS_SECONDS = 15
 MEASUREMENTS = ("lat", "lon", "speed_kmh", "heading_deg", "accel_z_g")
 REQUIRED_COLUMNS = ("vehicle_id", "ts", *MEASUREMENTS)
 
@@ -37,6 +39,12 @@ def _record(row):
 
 
 def analyze(payload):
+    deadline = time.monotonic() + ANALYSIS_SECONDS
+
+    def check_deadline():
+        if time.monotonic() >= deadline:
+            raise ValueError("This recording takes too long to replay. Try a shorter drive.")
+
     try:
         source = io.StringIO(payload.decode("utf-8-sig"), newline="")
     except UnicodeDecodeError as error:
@@ -61,6 +69,7 @@ def analyze(payload):
             raise ValueError("Column names must be unique.")
 
         for count, fields in enumerate(reader, 1):
+            check_deadline()
             if count > MAX_ROWS:
                 raise ValueError("Use a recording with up to 10,000 rows.")
             if not fields or not any(value.strip() for value in fields):
@@ -83,6 +92,8 @@ def analyze(payload):
 
     def publish(kind, data):
         nonlocal first_stamp
+        if len(events) >= MAX_EVENTS:
+            raise ValueError("This recording creates too many map events. Try a shorter drive.")
         if first_stamp is None:
             first_stamp = current_stamp
         if kind == "position":
@@ -93,12 +104,14 @@ def analyze(payload):
     now = time.time()
     accepted = 0
     for current_stamp, line, record in sorted(rows):
+        check_deadline()
         reason = pipeline.process(record, now)
         if reason:
             reject(line, reason)
         else:
             accepted += 1
 
+    check_deadline()
     if not accepted:
         detail = f' Line {rejections[0]["line"]}: {rejections[0]["reason"]}.' if rejections else ""
         raise ValueError("The file has no usable telemetry rows." + detail)

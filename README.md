@@ -4,7 +4,7 @@ RoadPulse is a road hazard monitoring prototype that uses vehicle telemetry to i
 
 The default simulation follows 132 vehicles across 33 approximate routes in all 31 Karnataka districts. The dashboard opens to the full state. Use **Map area** to zoom to an individual route while the counts and feeds show statewide activity. The dashboard also supports replaying a recorded drive from a CSV file.
 
-A Leaflet dashboard shows vehicle positions, hazard states, vehicle warnings, and repair tickets ranked by the number of vehicles reporting the hazard and recent traffic. FastAPI serves the dashboard and delivers updates over a WebSocket. Simulation state lives in memory and resets when the server restarts. OpenStreetMap background tiles use an internet connection. The state boundary, routes, and simulation markers also work without the background tiles.
+A Leaflet dashboard shows vehicle positions, hazard states, vehicle warnings, and repair tickets ranked by the number of vehicles reporting the hazard and recent traffic. FastAPI serves the dashboard and delivers updates over a WebSocket. Simulation state lives in memory and resets when the server restarts. The statewide simulation uses OpenStreetMap background tiles when online. Recorded drives use the local state boundary, route lines, and markers.
 
 The telemetry validator uses the same Karnataka boundary as the map. The bundled GeoJSON extracts Karnataka from the simplified India ADM1 dataset published by geoBoundaries, based on DataMeet India community data. The boundary dataset is licensed under [CC BY 2.5 India](https://creativecommons.org/licenses/by/2.5/in/). [Boundary source and metadata](https://www.geoboundaries.org/api/current/gbOpen/IND/ADM1/)
 
@@ -14,6 +14,7 @@ Install Python 3.12 or newer and open this repository folder in VS Code. In a Po
 
 ```powershell
 py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade "pip>=26.2"
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
@@ -45,6 +46,6 @@ Test-Car-A,2024-01-15T10:00:00Z,12.311,76.64760,36,90,1.00
 - Give each vehicle a stable ID. Use timestamps with `Z` or a timezone offset such as `+05:30`.
 - Use decimal degrees for latitude and longitude, kilometres per hour for speed, and degrees clockwise from north for heading. Convert vertical acceleration to g, including gravity, so a phone resting still reads around `1.0` on the vertical axis. Use a world-vertical reading if the phone is tilted.
 - Use frequent, time-aligned readings. A few seconds of speed readings before each jolt help RoadPulse tell speed breakers apart from potholes. One car can flag a suspected pothole. Confirmation normally needs three different vehicles within ten minutes.
-- Files can contain up to 10,000 rows and be up to 1 MB. RoadPulse sorts the readings by their recorded time, reports skipped rows, and plays longer drives in 30 seconds. The CSV is processed in memory by the local server. The replay has its own results and leaves the statewide simulation running separately.
+- Files can contain up to 10,000 rows and be up to 1 MB. RoadPulse analyzes one file at a time and asks for a shorter drive if processing reaches the time or result limit. It sorts readings by their recorded time, reports skipped rows, and plays longer drives in 30 seconds. Processing happens in memory on the local server. The replay has its own results and leaves the statewide simulation running separately.
 
 For a first road test, pick a short route with a known pothole, a speed breaker and a smooth section. Note their locations separately and compare those notes with the replay markers. The downloadable sample is synthetic and exercises the replay before you have a field recording.
